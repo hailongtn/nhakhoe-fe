@@ -17,6 +17,7 @@ export default function Home() {
   const [houseType, setHouseType] = useState("Nhà phố");
   const [date, setDate] = useState("");
   const [minDate, setMinDate] = useState("");
+  const [photoError, setPhotoError] = useState("");
 
   useEffect(() => {
     const today = new Date();
@@ -27,6 +28,31 @@ export default function Home() {
   function submitBooking(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!date) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const photo = data.get("photo");
+    if (photo instanceof File && photo.size > 0) {
+      if (!photo.type.startsWith("image/")) { setPhotoError("Vui lòng chọn tệp ảnh."); return; }
+      if (photo.size > 5 * 1024 * 1024) { setPhotoError("Ảnh tối đa 5 MB."); return; }
+    }
+    setPhotoError("");
+    const booking = {
+      name: String(data.get("name") ?? ""), phone: String(data.get("phone") ?? ""),
+      address: String(data.get("address") ?? ""), package: selectedPackage, houseType, date,
+      time: selectedSlot, note: String(data.get("note") ?? ""),
+    };
+    sessionStorage.setItem("nhakhoe-booking", JSON.stringify(booking));
+    if (photo instanceof File && photo.size > 0) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        sessionStorage.setItem("nhakhoe-photo", String(reader.result));
+        router.push("/complete");
+      };
+      reader.onerror = () => setPhotoError("Không đọc được ảnh. Vui lòng thử lại.");
+      reader.readAsDataURL(photo);
+      return;
+    }
+    sessionStorage.removeItem("nhakhoe-photo");
     router.push("/complete");
   }
 
@@ -85,7 +111,8 @@ export default function Home() {
               {slots.map((slot) => <label className={`time-option ${selectedSlot === slot ? "selected" : ""}`} key={slot}><input type="radio" name="time" value={slot} checked={selectedSlot === slot} onChange={() => setSelectedSlot(slot)} />{slot}</label>)}
             </div></fieldset>
 
-            <label className="field note-field">Ghi chú <span>(nếu có)</span><textarea name="note" placeholder="Ví dụ: tường phòng ngủ bị ố, muốn kiểm tra trước khi mua" rows={3} /></label>
+            <label className="field note-field">Mô tả tình trạng nhà <span>(nếu có)</span><textarea name="note" placeholder="Ví dụ: tường phòng ngủ bị ố, muốn kiểm tra trước khi mua" rows={3} /></label>
+            <label className="field photo-field">Ảnh ngôi nhà <span>(tùy chọn, tối đa 5 MB)</span><input name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-help" onChange={() => setPhotoError("")} /><small id="photo-help">Ảnh JPEG, PNG hoặc WebP giúp AI nhận diện rõ hơn.</small>{photoError && <small className="form-error" role="alert">{photoError}</small>}</label>
             <button className="submit-button" type="submit">Xác nhận đặt lịch <span aria-hidden="true">→</span></button>
             <p className="privacy-note"><span>◷</span> Chúng tôi sẽ gọi xác nhận trong vòng 2 giờ làm việc.</p>
             <p className="secure-note">Thông tin của bạn được bảo mật và chỉ dùng để xác nhận lịch hẹn.</p>
