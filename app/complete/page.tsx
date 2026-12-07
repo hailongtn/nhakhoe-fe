@@ -26,6 +26,13 @@ export default function CompletePage() {
       setStatus("loading");
       try {
         const response = await fetch("/api/analyze-house", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: photo, note: booking?.note ?? "" }) });
+        const contentType = response.headers.get("content-type") ?? "";
+        if (!contentType.includes("application/json")) {
+          const responseText = await response.text();
+          throw new Error(response.status === 404
+            ? "API phân tích ảnh chưa được máy chủ nhận diện. Hãy khởi động lại máy chủ Next.js rồi thử lại."
+            : `Máy chủ trả về phản hồi không phải JSON (HTTP ${response.status}). ${responseText.slice(0, 120).replace(/<[^>]*>/g, " ").trim()}`);
+        }
         const data = await response.json();
         if (!response.ok) throw Object.assign(new Error(data.error || "Chưa phân tích được ảnh."), { code: data.code });
         if (!cancelled) { setAnalysis(data as Analysis); setStatus("idle"); }
