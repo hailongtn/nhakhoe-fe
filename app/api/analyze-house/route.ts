@@ -27,15 +27,34 @@ export async function POST(request: Request) {
         response_format: { type: "json_object" },
         max_tokens: 700,
       }),
+      signal: AbortSignal.timeout(55_000),
     });
-    const payload = await result.json();
-    if (!result.ok) return Response.json({ error: payload.error?.message || "Dịch vụ AI chưa phân tích được ảnh. Vui lòng thử lại sau." }, { status: 502 });
-    const outputText = payload.choices?.[0]?.message?.content;
-    if (!outputText) return Response.json({ error: "AI không trả về kết quả phân tích." }, { status: 502 });
-    const analysis = JSON.parse(outputText);
+    const responseText = await result.text();
+    let payload: { error?: { message?: string }; choices?: { message?: { content?: string | { type?: string; text?: string }[] } }[] };
+    try { payload = JSON.parse(responseText); }
+    catch {
+      console.error("OpenRouter returned a non-JSON response", result.status, responseText.slice(0, 300));
+      return Response.json({ error: `OpenRouter trả phản hồi không hợp lệ (HTTP ${result.status}). Kiểm tra deployment và thử lại.` }, { status: 502 });
+    }
+    if (!result.ok) {
+      const providerMessage = payload.error?.message;
+      console.error("OpenRouter request failed", result.status, providerMessage);
+      return Response.json({ error: providerMessage || `OpenRouter từ chối yêu cầu (HTTP ${result.status}). Kiểm tra key, hạn mức và model.` }, { status: 502 });
+    }
+    const content = payload.choices?.[0]?.message?.content;
+    const outputText = typeof content === "string" ? content : content?.map((part) => part.text ?? "").join("");
+    if (!outputText) return Response.json({ error: "Model không trả về nội dung. Hãy thử lại hoặc chọn model vision khác." }, { status: 502 });
+    const jsonText = outputText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+    const analysis = JSON.parse(jsonText);
     if (typeof analysis.description !== "string" || !Array.isArray(analysis.issues) || typeof analysis.limitations !== "string") throw new Error("Invalid analysis format");
     return Response.json({ description: analysis.description, issues: analysis.issues.filter((issue: unknown): issue is string => typeof issue === "string").slice(0, 8), limitations: analysis.limitations });
-  } catch {
-    return Response.json({ error: "Có lỗi khi kết nối dịch vụ phân tích ảnh. Vui lòng thử lại sau." }, { status: 502 });
+  } catch (cause) {
+    console.error("Image analysis failed", cause);
+    const error = cause instanceof Error && cause.name === "TimeoutError"
+      ? "OpenRouter mất quá nhiều thời gian phản hồi. Vui lòng thử lại."
+      : cause instanceof SyntaxError
+        ? "Model trả về kết quả sai định dạng. Vui lòng thử lại hoặc chọn model vision khác."
+        : "Không kết nối được OpenRouter. Kiểm tra kết nối máy chủ và thử lại.";
+    return Response.json({ error }, { status: 502 });
   }
 }
