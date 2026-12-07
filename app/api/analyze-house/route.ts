@@ -21,10 +21,9 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: process.env.OPENROUTER_VISION_MODEL || "openrouter/free",
         messages: [{ role: "user", content: [
-          { type: "text", text: `Phân tích ảnh nhà ở bằng tiếng Việt. Trả lời JSON với đúng các khóa description (mô tả những gì thấy được), issues (mảng dấu hiệu hư hỏng có thể nhìn thấy; nếu không thấy rõ thì ghi không xác định), limitations (nêu ảnh không đủ để kết luận an toàn kết cấu và cần kỹ sư kiểm tra trực tiếp). Không chẩn đoán chắc chắn. Ghi chú người gửi: ${body.note.slice(0, 1200)}` },
+          { type: "text", text: `Phân tích ảnh nhà ở bằng tiếng Việt. Trả lời bằng văn bản thường, theo đúng ba mục sau, mỗi mục bắt đầu trên một dòng mới:\nMÔ TẢ: những gì nhìn thấy trong ảnh\nDẤU HIỆU CẦN LƯU Ý: các dấu hiệu hư hỏng nhìn thấy được, hoặc ghi “Chưa nhận thấy dấu hiệu rõ ràng”\nGIỚI HẠN: ảnh không đủ để kết luận an toàn kết cấu; cần kỹ sư kiểm tra trực tiếp.\nKhông khẳng định chắc chắn điều không thể nhìn thấy. Ghi chú người gửi: ${body.note.slice(0, 1200)}` },
           { type: "image_url", image_url: { url: body.image, detail: "auto" } },
         ] }],
-        response_format: { type: "json_object" },
         max_tokens: 700,
       }),
       signal: AbortSignal.timeout(55_000),
@@ -44,17 +43,25 @@ export async function POST(request: Request) {
     const content = payload.choices?.[0]?.message?.content;
     const outputText = typeof content === "string" ? content : content?.map((part) => part.text ?? "").join("");
     if (!outputText) return Response.json({ error: "Model không trả về nội dung. Hãy thử lại hoặc chọn model vision khác." }, { status: 502 });
-    const jsonText = outputText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-    const analysis = JSON.parse(jsonText);
-    if (typeof analysis.description !== "string" || !Array.isArray(analysis.issues) || typeof analysis.limitations !== "string") throw new Error("Invalid analysis format");
-    return Response.json({ description: analysis.description, issues: analysis.issues.filter((issue: unknown): issue is string => typeof issue === "string").slice(0, 8), limitations: analysis.limitations });
+    const cleaned = outputText.replace(/^```(?:text|markdown)?\s*/i, "").replace(/\s*```$/, "").trim();
+    const sections = cleaned.split(/\n\s*(?=MÔ TẢ\s*:|DẤU HIỆU CẦN LƯU Ý\s*:|GIỚI HẠN\s*:)/i);
+    const getSection = (label: string) => sections.find((section) => new RegExp(`^${label}\\s*:`, "i").test(section.trim()))?.replace(new RegExp(`^${label}\\s*:\\s*`, "i"), "").trim();
+    const description = getSection("MÔ TẢ");
+    const issueText = getSection("DẤU HIỆU CẦN LƯU Ý");
+    const limitations = getSection("GIỚI HẠN");
+    const issues = issueText
+      ? issueText.split(/\n|(?<=[.!?])\s+(?=[A-ZÀ-Ỹ•*-])/u).map((issue) => issue.replace(/^\s*[-*•]\s*/, "").trim()).filter(Boolean).slice(0, 8)
+      : ["AI chưa tách riêng được dấu hiệu; hãy xem mô tả và nhờ kỹ sư kiểm tra trực tiếp."];
+    return Response.json({
+      description: description || cleaned,
+      issues,
+      limitations: limitations || "Phân tích ảnh chỉ mang tính tham khảo, không thể kết luận an toàn kết cấu. Cần kỹ sư kiểm tra trực tiếp.",
+    });
   } catch (cause) {
     console.error("Image analysis failed", cause);
     const error = cause instanceof Error && cause.name === "TimeoutError"
       ? "OpenRouter mất quá nhiều thời gian phản hồi. Vui lòng thử lại."
-      : cause instanceof SyntaxError
-        ? "Model trả về kết quả sai định dạng. Vui lòng thử lại hoặc chọn model vision khác."
-        : "Không kết nối được OpenRouter. Kiểm tra kết nối máy chủ và thử lại.";
+      : "Không kết nối được OpenRouter. Kiểm tra kết nối máy chủ và thử lại.";
     return Response.json({ error }, { status: 502 });
   }
 }
