@@ -19,7 +19,7 @@ export async function POST(request: Request) {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": process.env.APP_URL || "http://localhost:3000", "X-Title": "Nha Khoe" },
       body: JSON.stringify({
-        model: process.env.OPENROUTER_VISION_MODEL || "google/gemini-2.0-flash-exp:free",
+        model: process.env.OPENROUTER_VISION_MODEL || "openrouter/free",
         messages: [{ role: "user", content: [
           { type: "text", text: `Phân tích ảnh nhà ở bằng tiếng Việt. Trả lời JSON với đúng các khóa description (mô tả những gì thấy được), issues (mảng dấu hiệu hư hỏng có thể nhìn thấy; nếu không thấy rõ thì ghi không xác định), limitations (nêu ảnh không đủ để kết luận an toàn kết cấu và cần kỹ sư kiểm tra trực tiếp). Không chẩn đoán chắc chắn. Ghi chú người gửi: ${body.note.slice(0, 1200)}` },
           { type: "image_url", image_url: { url: body.image, detail: "auto" } },
